@@ -3,11 +3,16 @@
  * Implements CoSAI Agent IAM principles: agents as first-class identities,
  * zero standing privilege, token exchange at every trust boundary.
  */
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 
 export class Authenticator {
-  constructor({ providers = [] } = {}) {
+  constructor({ providers = [], secret = null } = {}) {
     this.providers = new Map(providers.map(p => [p.issuer, p]));
+    // HS256 shared secret for self-contained local JWT verification.
+    // When set, the gateway verifies HMAC-SHA256 signatures on incoming tokens.
+    // For production: use jose + JWKS endpoint for RS256/ES256 provider verification.
+    this._secret = secret;
+    this._testMode = secret === null;
   }
 
   addProvider(config) {
@@ -16,7 +21,7 @@ export class Authenticator {
 
   async authenticate(request) {
     const authHeader = request.headers?.authorization || request.headers?.Authorization;
-    if (!authHeader) throw new Error("No authorization header");
+    if (!authHeader) throw new Error("Authentication required");
 
     const [scheme, token] = authHeader.split(" ");
     if (scheme.toLowerCase() !== "bearer") throw new Error("Only Bearer auth supported");
@@ -26,18 +31,29 @@ export class Authenticator {
 
   async validateToken(token) {
     const header = this.decodeJWTHeader(token);
-    // WARNING: Production must verify JWT signatures via provider JWKS endpoints.
-    // This implementation validates claims only and is intended for dev/test behind a TLS-terminating proxy.
-    // For production, integrate with jose or auth0/node-jwks-rsa.
-    if (header.alg === "none") {
-      // Allow "none" only in test mode when explicitly configured
-      if (!this._testMode) {
-        throw new Error("Unsecured JWT (alg=none) rejected in non-test mode");
+    if (!header || !header.alg) throw new Error("Invalid JWT header");
+
+    // Verify signature
+    if (!this._testMode) {
+      if (header.alg === "HS256") {
+        if (!this._secret) throw new Error("HS256 token presented but no shared secret configured");
+        const valid = this.verifyHS256(token, this._secret);
+        if (!valid) throw new Error("JWT signature verification failed");
+      } else if (header.alg === "none") {
+        throw new Error("Unsecured JWT (alg=none) rejected in production mode");
+      } else {
+        // RS256/ES256 require JWKS endpoint — not yet implemented in this MVP
+        throw new Error(`JWT algorithm ${header.alg} not supported. Use HS256 with shared secret or configure a JWKS endpoint.`);
+      }
+    } else {
+      // Test mode: accept unsigned tokens
+      if (header.alg === "none") {
+        // Allow
       }
     }
 
     const payload = this.decodeJWT(token);
-    if (!payload) throw new Error("Invalid JWT");
+    if (!payload) throw new Error("Invalid JWT payload");
 
     const now = Math.floor(Date.now() / 1000);
     if (payload.exp && payload.exp < now) throw new Error("Token expired");
@@ -48,6 +64,22 @@ export class Authenticator {
     const groups = payload.groups || payload.roles || [];
 
     return { sub: payload.sub, iss: issuer, aud: payload.aud, groups, provider: provider?.type || "unknown", exp: payload.exp };
+  }
+
+  /**
+   * Verify an HS256-signed JWT using a shared secret.
+   * Reconstructs the signing input as base64url(header).base64url(payload)
+   * and verifies the HMAC-SHA256 signature.
+   */
+  verifyHS256(token, secret) {
+    const parts = token.split(".");
+    if (parts.length !== 3) return false;
+    const signingInput = `${parts[0]}.${parts[1]}`;
+    const expectedSig = parts[2];
+    const hmac = createHmac("sha256", secret);
+    hmac.update(signingInput);
+    const computedSig = hmac.digest("base64url");
+    return computedSig === expectedSig;
   }
 
   enableTestMode() {

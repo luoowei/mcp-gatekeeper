@@ -64,7 +64,7 @@ export class MCPProxy {
         });
         if (!decision.allowed) {
           this.audit?.log({ event: "policy_deny", correlationId, server: serverName, tool: toolName, reason: decision.reason });
-          throw new Error(`Access denied: ${decision.reason}`);
+          throw new Error(`Access denied`);
         }
       }
       const server = this.servers.get(serverName);
