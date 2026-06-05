@@ -16,7 +16,7 @@ export class PolicyEngine {
     const userId = user?.sub || "anonymous";
     const userGroups = user?.groups || [];
 
-    if (!this.checkBudget(userId, server, tool)) {
+    if (!this.checkBudget(userId)) {
       return { allowed: false, reason: "Context budget exceeded", ruleId: "budget" };
     }
     if (!this.checkRateLimit(`${userId}:${server}`)) {
@@ -26,7 +26,7 @@ export class PolicyEngine {
     for (const rule of this.rules) {
       if (!this.matchSubject(rule, userId, userGroups)) continue;
       if (!this.matchServer(rule, server)) continue;
-      if (!this.matchTool(rule, tool)) continue;
+      if (!this.matchTool(rule, server, tool)) continue;
       this.recordUsage(userId, server, tool);
       return { allowed: rule.effect === "allow", reason: rule.effect === "allow" ? "Rule matched" : "Explicit deny", ruleId: rule.id || "unknown" };
     }
@@ -47,8 +47,8 @@ export class PolicyEngine {
     return rule.servers.some(s => s.name === serverName || s.name === "*");
   }
 
-  matchTool(rule, toolName) {
-    const serverRule = rule.servers?.find(s => s.name === "*" || s.tools);
+  matchTool(rule, serverName, toolName) {
+    const serverRule = rule.servers?.find(s => s.name === serverName || s.name === "*");
     if (!serverRule) return true;
     if (!serverRule.tools) return true;
     return serverRule.tools.some(t => {

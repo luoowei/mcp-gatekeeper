@@ -11,7 +11,7 @@ const PII_PATTERNS = [
 
 // Secret/API key patterns
 const SECRET_PATTERNS = [
-  { name: "openai_key", regex: /\bsk-[A-Za-z0-9]{32,}\b/g, mask: () => "sk-***REDACTED***" },
+  { name: "openai_key", regex: /\bsk-[A-Za-z0-9_-]{32,}\b/g, mask: () => "sk-***REDACTED***" },
   { name: "anthropic_key", regex: /\bsk-ant-[A-Za-z0-9]{32,}\b/g, mask: () => "sk-ant-***REDACTED***" },
   { name: "github_token", regex: /\bghp_[A-Za-z0-9]{36,}\b/g, mask: () => "ghp_***REDACTED***" },
   { name: "jwt", regex: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g, mask: () => "eyJ***.***.***" },

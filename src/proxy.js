@@ -2,6 +2,8 @@
  * MCP Proxy Engine — transparent passthrough with policy injection points.
  * Parses JSON-RPC 2.0 MCP messages, routes to upstream servers, enforces policy.
  */
+import { randomUUID } from "node:crypto";
+
 export class MCPProxy {
   constructor({ servers = [], auth, policy, audit } = {}) {
     this.servers = new Map(servers.map(s => [s.name, s]));
@@ -36,7 +38,7 @@ export class MCPProxy {
 
   async handleRequest(request) {
     const startTime = Date.now();
-    const correlationId = crypto.randomUUID();
+    const correlationId = randomUUID();
 
     try {
       if (this.auth) {
@@ -75,14 +77,24 @@ export class MCPProxy {
     throw new Error(`Unknown method: ${method}`);
   }
 
-  async forwardToServer(server, toolName, args) {
+  async forwardToServer(server, toolName, args, timeoutMs = 30000) {
     const url = `${server.url}/tools/${toolName}`;
-    const resp = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ arguments: args })
-    });
-    if (!resp.ok) throw new Error(`Upstream error: ${resp.status}`);
-    return resp.json();
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), timeoutMs);
+    try {
+      const resp = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ arguments: args }),
+        signal: ac.signal,
+      });
+      if (!resp.ok) throw new Error(`Upstream error: ${resp.status} ${resp.statusText}`);
+      return await resp.json();
+    } catch (err) {
+      if (err.name === "AbortError") throw new Error(`Timeout calling ${server.name}/${toolName} after ${timeoutMs}ms`);
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 }

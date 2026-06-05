@@ -25,6 +25,17 @@ export class Authenticator {
   }
 
   async validateToken(token) {
+    const header = this.decodeJWTHeader(token);
+    // WARNING: Production must verify JWT signatures via provider JWKS endpoints.
+    // This implementation validates claims only and is intended for dev/test behind a TLS-terminating proxy.
+    // For production, integrate with jose or auth0/node-jwks-rsa.
+    if (header.alg === "none") {
+      // Allow "none" only in test mode when explicitly configured
+      if (!this._testMode) {
+        throw new Error("Unsecured JWT (alg=none) rejected in non-test mode");
+      }
+    }
+
     const payload = this.decodeJWT(token);
     if (!payload) throw new Error("Invalid JWT");
 
@@ -37,6 +48,18 @@ export class Authenticator {
     const groups = payload.groups || payload.roles || [];
 
     return { sub: payload.sub, iss: issuer, aud: payload.aud, groups, provider: provider?.type || "unknown", exp: payload.exp };
+  }
+
+  enableTestMode() {
+    this._testMode = true;
+  }
+
+  decodeJWTHeader(token) {
+    try {
+      const parts = token.split(".");
+      if (parts.length !== 3) return {};
+      return JSON.parse(Buffer.from(parts[0], "base64url").toString("utf-8"));
+    } catch { return {}; }
   }
 
   decodeJWT(token) {

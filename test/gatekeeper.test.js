@@ -37,11 +37,12 @@ describe("Authenticator", () => {
 
   it("decodes JWT payload", () => {
     const auth = new Authenticator();
+    auth.enableTestMode();
     const header = Buffer.from(JSON.stringify({ alg: "none" })).toString("base64url");
     const payload = Buffer.from(JSON.stringify({ sub: "user@example.com", aud: "test", exp: 9999999999 })).toString("base64url");
     const token = `${header}.${payload}.`;
-    const identity = auth.decodeJWT(token);
-    assert.equal(identity.sub, "user@example.com");
+    const payloadData = auth.decodeJWT(token);
+    assert.equal(payloadData.sub, "user@example.com");
   });
 });
 
