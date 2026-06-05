@@ -78,16 +78,39 @@ export class MCPProxy {
   }
 
   async forwardToServer(server, toolName, args, timeoutMs = 30000) {
+    // TLS enforcement
+    const tls = server.tls || server._config?.tls;
+    if (tls?.enabled && !server.url.startsWith("https://")) {
+      throw new Error(`TLS required for ${server.name}: URL ${server.url} is not HTTPS`);
+    }
+
     const url = `${server.url}/tools/${toolName}`;
+    const fetchOptions = {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ arguments: args }),
+    };
+
+    // mTLS: attach client certificate if configured
+    if (tls?.mtls) {
+      const { readFileSync } = await import("fs");
+      fetchOptions.cert = readFileSync(tls.mtls.cert);
+      fetchOptions.key = readFileSync(tls.mtls.key);
+      if (tls.mtls.ca) {
+        fetchOptions.ca = readFileSync(tls.mtls.ca);
+      }
+    }
+
+    // Custom CA bundle
+    if (tls?.ca && !tls?.mtls?.ca) {
+      const { readFileSync } = await import("fs");
+      fetchOptions.ca = readFileSync(tls.ca);
+    }
+
     const ac = new AbortController();
     const timer = setTimeout(() => ac.abort(), timeoutMs);
     try {
-      const resp = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ arguments: args }),
-        signal: ac.signal,
-      });
+      const resp = await fetch(url, { ...fetchOptions, signal: ac.signal });
       if (!resp.ok) throw new Error(`Upstream error: ${resp.status} ${resp.statusText}`);
       return await resp.json();
     } catch (err) {
