@@ -1,0 +1,45 @@
+﻿apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mcp-gatekeeper-config
+data:
+  config.json: |
+    { "port": 9300, "servers": {}, "policy": { "default": "deny" } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mcp-gatekeeper
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mcp-gatekeeper
+  template:
+    metadata:
+      labels:
+        app: mcp-gatekeeper
+    spec:
+      containers:
+        - name: gatekeeper
+          image: ghcr.io/luowe/mcp-gatekeeper:latest
+          ports:
+            - containerPort: 9300
+          volumeMounts:
+            - name: config
+              mountPath: /etc/mcp-gatekeeper
+      volumes:
+        - name: config
+          configMap:
+            name: mcp-gatekeeper-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mcp-gatekeeper
+spec:
+  ports:
+    - port: 9300
+      targetPort: 9300
+  selector:
+    app: mcp-gatekeeper
